@@ -1,0 +1,30 @@
+# Copy to meshtoad.auto.pkrvars.hcl (gitignored, so nothing you put here lands
+# in git) only if you need to override a default below. Packer loads
+# *.auto.pkrvars.hcl automatically; no -var-file flag needed.
+#
+# The defaults already work with no overrides at all: firmware_git_url points
+# at the public evil-meshtastic-firmware repo (no credentials needed) and
+# ssh_public_key_path defaults to ~/.ssh/id_ed25519.pub. If you'd rather use
+# 1Password for the SSH key (or need one for a private firmware fork's token),
+# run ./build.sh instead of `packer build` directly — see README.md.
+
+# Public key baked into the runtime `meshtoad` login. Default is ~/.ssh/id_ed25519.pub.
+# ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+# Only needed to build against your own fork instead of the public repo, or a
+# private one (embed a token scoped read-only to the repo in the URL).
+# firmware_git_url = "https://YOUR_USER:YOUR_TOKEN@your-git-host/your-fork"
+
+# Branch or, for a reproducible image, a pinned commit SHA.
+# firmware_ref = "main"
+
+# disk_size = "16G"
+
+# Also manual-only: the qemu plugin's built-in UEFI firmware default
+# (/usr/share/OVMF/...) does not exist under nix on macOS and fails the build.
+# build.sh resolves these automatically; set them yourself if invoking `packer
+# build` directly. Find them with:
+#   qemu_bin=$(command -v qemu-system-aarch64)
+#   share=$(dirname $(dirname $(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$qemu_bin")))/share/qemu
+# efi_firmware_code = "<share>/edk2-aarch64-code.fd"
+# efi_firmware_vars = "<share>/edk2-arm-vars.fd"
