@@ -1,0 +1,13 @@
+# Generated per-node artifacts and the cached cloud image — never commit binaries.
+build/
+.cache/
+
+# Packer: qcow2 outputs, fetched plugins, crash logs, and the real vars file
+# (holds a Gitea token). The .example is committed; the real one is not.
+packer/build/
+packer/.cache/
+packer/*.auto.pkrvars.hcl
+!packer/*.auto.pkrvars.hcl.example
+packer/packer_cache/
+.packer.d/
+crash.log

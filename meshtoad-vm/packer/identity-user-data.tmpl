@@ -1,0 +1,10 @@
+#cloud-config
+# Runtime per-node identity seed for a Packer golden image. The image already has
+# meshtasticd, the meshtoad user, and the CH341 binding baked in, so this seed only
+# makes each clone distinct. It must NOT reinstall meshtasticd — on the evil image
+# that would overwrite the native-evil binary with the stock one.
+#
+# SSH host keys and machine-id were wiped by 99-prune.sh, so cloud-init and systemd
+# regenerate them per instance on first boot. Rendered by make-seed.sh (@@NAME@@).
+hostname: @@HOSTNAME@@
+preserve_hostname: false

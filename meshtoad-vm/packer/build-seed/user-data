@@ -1,0 +1,37 @@
+#cloud-config
+# Build-time only. Creates the throwaway `packer` login that Packer SSHes into to
+# run the provisioners. This user is locked in 99-prune.sh and is not the runtime
+# login — the runtime `meshtoad` user is created by scripts/00-common.sh.
+hostname: meshtoad-build
+
+users:
+  - name: packer
+    groups: [sudo]
+    shell: /bin/bash
+    lock_passwd: false
+    # Not a real secret: this login only exists for the few minutes the build
+    # takes, reachable only via the QEMU guest's own build-time networking (not
+    # exposed to any network beyond the build host), and is locked (passwd -l)
+    # by 99-prune.sh before the image ships. Password login exists at all only
+    # so Packer's ssh_password works before any real key is installed.
+    plain_text_passwd: packer
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+
+ssh_pwauth: true
+
+# Ubuntu's cloud image ships /etc/ssh/sshd_config.d/50-cloud-init.conf with
+# PasswordAuthentication no, and cloud-init's ssh_pwauth module does not reliably
+# beat it (observed: sshd offers only publickey despite ssh_pwauth: true above).
+# OpenSSH takes the FIRST value seen for a directive, so 01- sorts ahead of 50- in
+# the sshd_config.d Include glob and wins outright.
+write_files:
+  - path: /etc/ssh/sshd_config.d/01-packer-pwauth.conf
+    content: |
+      PasswordAuthentication yes
+
+runcmd:
+  - systemctl restart ssh
+
+# Fail the build loudly if cloud-init errors instead of leaving Packer to hang on
+# an SSH timeout with no explanation.
+final_message: "packer build seed applied after $uptime s"

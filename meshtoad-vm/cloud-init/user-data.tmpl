@@ -1,0 +1,117 @@
+#cloud-config
+# MeshToad VM guest configuration (cloud-init NoCloud datasource).
+# Rendered per node by build-vm.sh; build-time placeholders use @@NAME@@ syntax
+# so they never collide with cloud-init's own $ / ${} runtime variables.
+#
+# What this does on first boot:
+#   1. Creates the `meshtoad` admin user (SSH-key only, passwordless sudo).
+#   2. Loads the ch341 + usbserial modules and binds the MeshToad's CH341
+#      (1a86:5512) via the generic usbserial driver's new_id, with a stable
+#      /dev/meshtoad symlink. Mirrors the proven Parallels setup in README.md.
+#   3. Installs meshtasticd from the Meshtastic PPA and wires the LoRa config.
+#
+# Node identity: each VM gets a unique NIC MAC from UTM, and meshtasticd's
+# MACAddressSource reads that interface, so the two cage nodes never collide.
+
+hostname: @@HOSTNAME@@
+prefer_fqdn_over_hostname: false
+
+users:
+  - name: meshtoad
+    groups: [sudo, dialout, plugdev]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - @@SSH_AUTHORIZED_KEY@@
+
+# Regenerate SSH host keys per instance so clones are not identical.
+ssh_deletekeys: true
+ssh_genkeytypes: [ed25519, rsa]
+
+package_update: true
+package_upgrade: false
+packages:
+  - ca-certificates
+  - software-properties-common
+
+write_files:
+  # Load the serial drivers at boot.
+  - path: /etc/modules-load.d/meshtoad.conf
+    content: |
+      usbserial
+      ch341
+
+  # Bind the CH341 (PID 0x5512) to the generic usbserial driver — this PID is
+  # not in the ch341 driver's table, so it needs an explicit new_id write.
+  - path: /etc/systemd/system/meshtoad-bind.service
+    content: |
+      [Unit]
+      Description=MeshToad CH341 USB-serial binding
+      After=systemd-modules-load.service
+
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh -c 'echo "1a86 5512" > /sys/bus/usb-serial/drivers/generic/new_id'
+      RemainAfterExit=yes
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # Stable device node regardless of ttyUSB enumeration order.
+  - path: /etc/udev/rules.d/99-meshtoad.rules
+    content: |
+      SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="5512", SYMLINK+="meshtoad"
+
+  # meshtasticd LoRa config for the MeshToad v3 (E22 / SX1262). Same content as
+  # the Packer path's scripts/00-common.sh, so both build paths converge on an
+  # identical, confirmed-working config instead of depending on a
+  # package-shipped example filename that may change.
+  - path: /etc/meshtasticd/config.d/lora-meshtoad.yaml
+    content: |
+      # This config works with all revisions of the Meshtoad USB radio.
+
+      Meta:
+        name: meshtoad-e22
+        support: official
+        compatible:
+          - usb
+
+      Lora:
+        Module: sx1262
+        CS: 0
+        IRQ: 6
+        Reset: 2
+        Busy: 4
+        RXen: 1
+        DIO2_AS_RF_SWITCH: true
+        DIO3_TCXO_VOLTAGE: true
+        spidev: ch341
+        USB_PID: 0x5512
+        USB_VID: 0x1A86
+
+  # meshtasticd node identity: derive the node number from the VM's NIC MAC so
+  # each clone is unique. enp0s1 is confirmed stable across boots on the QEMU
+  # aarch64 "virt" machine this VM runs as (same topology as the Packer path);
+  # without a real value here meshtasticd refuses to start at all ("Blank MAC
+  # Address not allowed!"). Recheck with `ip -o link show` in the guest if a
+  # future QEMU/UTM version changes PCI enumeration.
+  - path: /etc/meshtasticd/config.d/00-node-identity.yaml
+    content: |
+      General:
+        MACAddressSource: enp0s1
+
+runcmd:
+  - add-apt-repository -y ppa:meshtastic/beta
+  - apt-get update
+  - apt-get install -y meshtasticd
+  - usermod -a -G dialout,plugdev meshtasticd
+  - systemctl daemon-reload
+  - systemctl enable --now meshtoad-bind.service
+  - udevadm control --reload-rules
+  - udevadm trigger
+  # Enable but do not start meshtasticd here; it needs the USB radio attached.
+  # It starts cleanly on the next boot once the MeshToad is passed through.
+  - systemctl enable meshtasticd
+
+final_message: "MeshToad VM ready after $uptime s. Attach the USB radio and reboot to start meshtasticd."
